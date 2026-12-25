@@ -98,7 +98,7 @@ orange：橙子
 ./build.sh
 ```
 
-需要 Xcode 命令行工具（`swiftc`）。编译产物在 `.build/`，打包结果会覆盖 `桌面吧台.app`。
+需要 Xcode 命令行工具（`swiftc`）。编译产物在 `.build/`，打包结果会覆盖 `桌面吧台.app`。脚本会分别编译 **arm64 与 x86_64** 两片，再用 `lipo` 合成通用二进制，所以 Apple Silicon 和老 Intel Mac 都能直接跑（macOS 14+）。
 
 单独调试某款游戏：
 
