@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+*.swiftmodule
+桌面吧台.app/
+shots_*.png
+预览-*.png

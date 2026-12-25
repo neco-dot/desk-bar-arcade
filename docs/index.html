@@ -1,0 +1,1350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桌面吧台 · Desk Bar Arcade（网页版）</title>
+<meta name="description" content="桌面吧台：一个以桌面为背景的小游戏合集。纯键盘可玩，15 款游戏，macOS 原生版 + 网页版。">
+<style>
+  :root{
+    --ink:#0E0B09; --panel:#1A1613; --gold:#F2B451; --mint:#45D6A5;
+    --rose:#FF6478; --violet:#9C8CFF; --cream:#F6EFE3; --muted:#A99B8A;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:
+      radial-gradient(1200px 700px at 15% -10%, #2a1f16 0%, transparent 60%),
+      radial-gradient(900px 600px at 110% 110%, #16262a 0%, transparent 55%),
+      #0b0908;
+    color:var(--cream);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    min-height:100%; padding:22px 16px 30px;
+  }
+  #stage{
+    position:relative; width:min(96vw, 1000px);
+    aspect-ratio:960/700;
+    filter:drop-shadow(0 30px 60px rgba(0,0,0,.55));
+  }
+  canvas{width:100%; height:100%; display:block; border-radius:16px}
+  #hint{margin-top:12px; font-size:12.5px; color:var(--muted); text-align:center; line-height:1.7}
+  #hint a{color:var(--gold); text-decoration:none}
+  #hint kbd{
+    font:inherit; font-size:11.5px; padding:1px 6px; border-radius:6px;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.10); color:var(--cream);
+  }
+  /* 词表导入浮层 */
+  #importWrap{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(8,6,5,.62); backdrop-filter:blur(6px); border-radius:16px;
+  }
+  #importWrap.on{display:flex}
+  #importBox{
+    width:min(560px,88%); background:rgba(26,22,19,.96); border:1px solid rgba(242,180,81,.35);
+    border-radius:16px; padding:18px 18px 14px; box-shadow:0 24px 60px rgba(0,0,0,.5);
+  }
+  #importBox h3{margin:0 0 6px; font-size:16px}
+  #importBox p{margin:0 0 10px; font-size:12.5px; color:var(--muted)}
+  #importBox textarea{
+    width:100%; height:170px; resize:vertical; border-radius:10px; padding:10px;
+    background:#120F0D; color:var(--cream); border:1px solid rgba(255,255,255,.12);
+    font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  #importBox .row{display:flex; gap:8px; margin-top:10px; align-items:center}
+  #importBox button{
+    font:inherit; font-size:13px; padding:7px 14px; border-radius:9px; cursor:pointer;
+    border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); color:var(--cream);
+  }
+  #importBox button.primary{background:var(--gold); color:#1A1206; border-color:transparent; font-weight:700}
+  #importBox .msg{font-size:12px; color:var(--mint); margin-left:auto}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="960" height="700"></canvas>
+
+  <div id="importWrap">
+    <div id="importBox">
+      <h3>导入单词表</h3>
+      <p>一行一个词，英文后面可以跟中文释义（空格 / 逗号 / 冒号 / 竖线都认）。至少 8 个词。</p>
+      <textarea id="importText" spellcheck="false" placeholder="apple 苹果&#10;banana, 香蕉&#10;orange：橙子"></textarea>
+      <div class="row">
+        <button id="pickFile">选择 .txt / .md</button>
+        <button id="applyWords" class="primary">应用</button>
+        <button id="cancelWords">取消</button>
+        <span class="msg" id="importMsg"></span>
+      </div>
+      <input type="file" id="fileInput" accept=".txt,.md,.markdown,.csv,text/plain" hidden>
+    </div>
+  </div>
+</div>
+
+<div id="hint">
+  <kbd>↑↓←→</kbd> 选游戏 · <kbd>Enter</kbd> 进入 · <kbd>1</kbd>–<kbd>6</kbd> 直选 · <kbd>Esc</kbd> 回大厅
+  &nbsp;·&nbsp; <a href="https://github.com/neco-dot/desk-bar-arcade" target="_blank" rel="noopener">源码与 macOS 版</a>
+</div>
+
+<script>
+"use strict";
+/* =========================================================
+   桌面吧台 · 网页版
+   单文件、无依赖、纯键盘。macOS 原生版的六个代表玩法在这里重写。
+   ========================================================= */
+
+const W = 960, H = 700;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+const COL = {
+  ink:'#0E0B09', panel:'#1A1613', gold:'#F2B451', goldDeep:'#C97E2A',
+  mint:'#45D6A5', rose:'#FF6478', violet:'#9C8CFF', cream:'#F6EFE3',
+  muted:'#A99B8A', felt:'#15322A'
+};
+
+/* ---------- 基础工具 ---------- */
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function text(str, x, y, o = {}) {
+  const { size = 16, weight = 600, color = COL.cream, align = 'left',
+          baseline = 'alphabetic', family = 'system-ui,-apple-system,"PingFang SC",sans-serif' } = o;
+  ctx.font = `${weight} ${size}px ${family}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(str, x, y);
+}
+
+function glowCard(x, y, w, h, r, tint, active) {
+  ctx.save();
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, 'rgba(38,30,24,0.92)');
+  g.addColorStop(1, 'rgba(22,18,15,0.92)');
+  rr(x, y, w, h, r); ctx.fillStyle = g; ctx.fill();
+
+  const hi = ctx.createLinearGradient(x, y, x + w, y + h);
+  hi.addColorStop(0, 'rgba(255,255,255,0.07)');
+  hi.addColorStop(0.45, 'rgba(255,255,255,0)');
+  rr(x, y, w, h, r); ctx.fillStyle = hi; ctx.fill();
+
+  ctx.lineWidth = active ? 1.8 : 1;
+  ctx.strokeStyle = active ? tint : 'rgba(255,255,255,0.10)';
+  rr(x + 0.5, y + 0.5, w - 1, h - 1, r); ctx.stroke();
+  ctx.restore();
+}
+
+function chip(label, x, y, color, padX = 10) {
+  ctx.font = '700 12px system-ui,-apple-system,"PingFang SC",sans-serif';
+  const w = ctx.measureText(label).width + padX * 2;
+  ctx.save();
+  rr(x, y, w, 22, 11);
+  ctx.fillStyle = color + '22'; ctx.fill();
+  ctx.strokeStyle = color + '55'; ctx.lineWidth = 1; ctx.stroke();
+  text(label, x + padX, y + 15.5, { size: 12, weight: 700, color });
+  ctx.restore();
+  return w;
+}
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('dba_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('dba_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+/* ---------- 输入 ---------- */
+const keys = new Set();
+let scene = 'menu';
+let currentGame = null;
+
+const PREVENT = new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Spacebar','Tab','Backspace']);
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey) return;               // 留给浏览器
+  if (PREVENT.has(e.key)) e.preventDefault();
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys.add(k);
+  if (document.getElementById('importWrap').classList.contains('on')) return;
+  const target = scene === 'menu' ? menu : currentGame;
+  if (target && target.key) target.key(e, k);
+});
+addEventListener('keyup', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys.delete(k);
+});
+addEventListener('blur', () => keys.clear());
+
+/* ---------- 游戏清单 ---------- */
+const GAMES = [
+  { id:'typing',  title:'下落打字', sub:'单词往下掉，敲字母打下来', tint:COL.mint,   best:'typing'  },
+  { id:'tetris',  title:'俄罗斯方块', sub:'堆叠落块，一行消一行',     tint:COL.violet, best:'tetris'  },
+  { id:'g2048',   title:'2048',     sub:'合并数字，拼出 2048',        tint:COL.gold,   best:'g2048'   },
+  { id:'snake',   title:'贪吃蛇',   sub:'吃樱桃变长，别咬到自己',     tint:COL.mint,   best:'snake'   },
+  { id:'blackjack', title:'21 点',  sub:'跟庄家赌到 21 点，别爆牌',   tint:COL.rose,   best:'blackjack' },
+  { id:'tank',    title:'弹弹坦克', sub:'子弹会弹墙，小心打到自己',   tint:COL.gold,   best:'tank'    }
+];
+
+/* ---------- 大厅 ---------- */
+const menu = {
+  index: 0,
+  t: 0,
+  key(e, k) {
+    const n = GAMES.length;
+    if (k === 'ArrowRight') this.index = (this.index + 1) % n;
+    else if (k === 'ArrowLeft') this.index = (this.index - 1 + n) % n;
+    else if (k === 'ArrowDown') this.index = Math.min(n - 1, this.index + 2);
+    else if (k === 'ArrowUp') this.index = Math.max(0, this.index - 2);
+    else if (k === 'Enter' || k === ' ') startGame(GAMES[this.index].id);
+    else if (/^[1-9]$/.test(k)) { const i = Number(k) - 1; if (i < n) startGame(GAMES[i].id); }
+  },
+  tick(dt) { this.t += dt; },
+  draw() {
+    drawBackdrop();
+
+    // 标题
+    const g = ctx.createLinearGradient(28, 20, 200, 90);
+    g.addColorStop(0, COL.gold); g.addColorStop(1, COL.goldDeep);
+    rr(28, 22, 46, 46, 12); ctx.fillStyle = g; ctx.fill();
+    text('♠', 51, 54, { size: 24, weight: 800, color: '#1A1206', align: 'center' });
+
+    text('桌面吧台', 88, 46, { size: 26, weight: 800 });
+    text('DESK BAR · ARCADE', 89, 64, { size: 10.5, weight: 800, color: COL.gold, family: 'ui-monospace,monospace' });
+    text(`网页版 · ${GAMES.length} 款可玩`, 930, 40, { size: 12.5, color: COL.muted, align: 'right' });
+    text('macOS 原生版还有 15 款', 930, 60, { size: 12.5, color: COL.muted, align: 'right' });
+
+    // 卡片
+    const cols = 2, cw = 424, ch = 158, gapX = 24, gapY = 20;
+    const x0 = 28, y0 = 96;
+    GAMES.forEach((gm, i) => {
+      const cx = x0 + (i % cols) * (cw + gapX);
+      const cy = y0 + Math.floor(i / cols) * (ch + gapY);
+      const active = i === this.index;
+      const best = store.get('best_' + gm.best, null);
+      glowCard(cx, cy, cw, ch, 16, gm.tint, active);
+
+      drawMini(gm.id, cx + 16, cy + 16, 120, 96, gm.tint, active);
+
+      text(gm.title, cx + 152, cy + 60, { size: 20, weight: 800 });
+      text(gm.sub, cx + 152, cy + 84, { size: 12.5, color: COL.muted });
+      const bestLabel = best == null ? '—' : String(best);
+      text('♛ ' + bestLabel, cx + cw - 18, cy + ch - 16, { size: 12, weight: 700, color: 'rgba(169,155,138,.8)', align: 'right' });
+      if (active) chip('Enter 开始', cx + 152, cy + ch - 34, gm.tint);
+    });
+
+    text('↑↓←→ 选择 · Enter 进入 · 1–6 直选 · Esc 返回', 28, H - 24, { size: 13, color: 'rgba(169,155,138,.9)' });
+    text('音效静音 · 词表可在下落打字里导入', 932, H - 24, { size: 13, color: 'rgba(169,155,138,.6)', align: 'right' });
+  }
+};
+
+/* 大厅卡片里的小插画：极简的图形，够认出是哪款游戏 */
+function drawMini(id, x, y, w, h, tint, active) {
+  ctx.save();
+  rr(x, y, w, h, 12);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.translate(x, y);
+  const cx = w / 2, cy = h / 2;
+  ctx.globalAlpha = active ? 1 : 0.9;
+
+  if (id === 'typing') {
+    [['cat', -30, -22, COL.cream], ['word', 2, -6, COL.gold], ['sun', -8, 12, COL.mint]].forEach(([t, ox, oy, c]) => {
+      ctx.font = '700 13px ui-monospace,monospace';
+      const tw = ctx.measureText(t).width + 12;
+      rr(cx + ox - tw / 2, cy + oy - 9, tw, 18, 8);
+      ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.fill();
+      text(t, cx + ox, cy + oy + 4.5, { size: 13, weight: 700, color: c, align: 'center', family: 'ui-monospace,monospace' });
+    });
+  } else if (id === 'tetris') {
+    const blocks = [[0,0],[1,0],[2,0],[0,1],[0,2]];
+    blocks.forEach(([bx, by], i) => {
+      rr(cx - 34 + bx * 22, cy - 30 + by * 20, 20, 18, 4);
+      ctx.fillStyle = i === 2 ? COL.gold : COL.violet; ctx.fill();
+    });
+  } else if (id === 'g2048') {
+    [[-1,-1,'2'],[-1,0,'4'],[0,-1,'8'],[0,0,'16']].forEach(([gx, gy, v], i) => {
+      const bx = cx + gx * 34, by = cy + gy * 32;
+      rr(bx - 15, by - 14, 30, 28, 5);
+      ctx.fillStyle = i === 3 ? COL.gold : 'rgba(255,255,255,.09)'; ctx.fill();
+      text(v, bx, by + 5, { size: 12, weight: 800, color: i === 3 ? '#1A1206' : COL.cream, align: 'center' });
+    });
+  } else if (id === 'snake') {
+    [[-36,4],[-20,4],[-4,4],[12,4],[12,-12]].forEach(([sx, sy], i) => {
+      rr(cx + sx, cy + sy, 13, 13, 4);
+      ctx.fillStyle = i === 4 ? COL.gold : COL.mint; ctx.fill();
+    });
+    ctx.beginPath(); ctx.arc(cx + 30, cy + 10, 4.5, 0, 7); ctx.fillStyle = COL.rose; ctx.fill();
+  } else if (id === 'blackjack') {
+    [[-16, -12, -8, 'A', COL.cream], [4, -6, 8, 'K', '#3B1F1B']].forEach(([ox, oy, rot, r, bg]) => {
+      ctx.save(); ctx.translate(cx + ox, cy + oy); ctx.rotate(rot * Math.PI / 180);
+      rr(-18, -26, 36, 52, 5); ctx.fillStyle = bg; ctx.fill();
+      text(r, 0, -6, { size: 14, weight: 800, color: rot < 0 ? COL.rose : COL.gold, align: 'center' });
+      ctx.restore();
+    });
+  } else if (id === 'tank') {
+    rr(cx - 40, cy - 6, 22, 22, 5); ctx.fillStyle = COL.gold; ctx.fill();
+    rr(cx + 18, cy + 6, 22, 22, 5); ctx.fillStyle = COL.mint; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx - 60, cy + 2); ctx.lineTo(cx + 44, cy + 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBackdrop() {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#151110');
+  g.addColorStop(1, '#0C0A09');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // 极淡的网格
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.022)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); ctx.stroke(); }
+  ctx.restore();
+}
+
+function startGame(id) {
+  const gm = GAMES.find(g => g.id === id);
+  if (!gm) return;
+  currentGame = createGame(id);
+  scene = id;
+}
+
+function backToMenu() {
+  currentGame = null;
+  scene = 'menu';
+}
+
+/* 每款游戏统一的顶部条：返回 + 标题 + 最高分 */
+function drawTop(title, en, tint, bestKey, extra) {
+  ctx.save();
+  rr(20, 16, W - 40, 56, 14);
+  ctx.fillStyle = 'rgba(30,25,21,0.9)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1; ctx.stroke();
+
+  rr(32, 28, 32, 32, 10);
+  ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fill();
+  text('‹', 48, 51, { size: 20, weight: 800, color: COL.cream, align: 'center' });
+
+  text(title, 78, 42, { size: 17, weight: 800 });
+  text(en, 79, 60, { size: 9.5, weight: 800, color: tint, family: 'ui-monospace,monospace' });
+
+  const best = store.get('best_' + bestKey, null);
+  text('♛ ' + (best == null ? '—' : best), W - 40, 50, { size: 14, weight: 700, color: COL.gold, align: 'right' });
+  if (extra) extra();
+  ctx.restore();
+}
+
+/* =========================================================
+   1 · 下落打字
+   ========================================================= */
+const DEFAULT_WORDS = [
+  ['apple','苹果'],['banana','香蕉'],['orange','橙子'],['grape','葡萄'],['peach','桃子'],
+  ['school','学校'],['teacher','老师'],['student','学生'],['classroom','教室'],['lesson','课程'],
+  ['pencil','铅笔'],['ruler','尺子'],['eraser','橡皮'],['notebook','笔记本'],['blackboard','黑板'],
+  ['morning','早上'],['afternoon','下午'],['evening','傍晚'],['night','夜晚'],['today','今天'],
+  ['tomorrow','明天'],['yesterday','昨天'],['week','星期'],['month','月份'],['year','年'],
+  ['water','水'],['bread','面包'],['noodle','面条'],['dumpling','饺子'],['vegetable','蔬菜'],
+  ['rabbit','兔子'],['monkey','猴子'],['elephant','大象'],['panda','熊猫'],['tiger','老虎'],
+  ['spring','春天'],['summer','夏天'],['autumn','秋天'],['winter','冬天'],['weather','天气'],
+  ['family','家庭'],['father','爸爸'],['mother','妈妈'],['brother','兄弟'],['sister','姐妹'],
+  ['happy','开心'],['angry','生气'],['tired','疲倦'],['hungry','饥饿'],['quiet','安静'],
+  ['listen','听'],['speak','说'],['write','写'],['borrow','借入'],['return','归还'],
+  ['picture','图画'],['music','音乐'],['sport','运动'],['football','足球'],['swimming','游泳'],
+  ['question','问题'],['answer','答案'],['because','因为'],['always','总是'],['never','从不'],
+  ['table','桌子'],['window','窗户'],['garden','花园'],['street','街道'],['library','图书馆']
+];
+
+function parseWordList(raw) {
+  const out = [], seen = new Set();
+  raw.split(/\r?\n/).forEach(line => {
+    let s = line.trim();
+    if (!s) return;
+    if (/^[-=*_#\s]+$/.test(s)) return;
+    s = s.replace(/^#+\s*/, '').replace(/^[-*>+]\s*/, '').replace(/^\d+[.、)]\s*/, '');
+    s = s.replace(/\|/g, ' ').replace(/`/g, '').trim();
+    const m = s.match(/^([A-Za-z][A-Za-z'\-]{1,23})(.*)$/);
+    if (!m) return;
+    const w = m[1].toLowerCase();
+    if (w.length < 2 || seen.has(w)) return;
+    seen.add(w);
+    let meaning = m[2].replace(/^[\s,，:：\-–—|]+/, '').replace(/[\s|]+$/, '').trim();
+    if (meaning.length > 12) meaning = meaning.slice(0, 12);
+    out.push([w, meaning]);
+  });
+  return out;
+}
+
+const wordBox = document.getElementById('importWrap');
+const importText = document.getElementById('importText');
+const importMsg = document.getElementById('importMsg');
+const fileInput = document.getElementById('fileInput');
+
+function openWordImport() {
+  const saved = store.get('words', null);
+  importText.value = saved ? saved.map(([w, m]) => m ? w + ' ' + m : w).join('\n') : '';
+  importMsg.textContent = '';
+  importMsg.style.color = COL.mint;
+  wordBox.classList.add('on');
+  setTimeout(() => importText.focus(), 30);
+}
+function closeWordImport() { wordBox.classList.remove('on'); }
+document.getElementById('cancelWords').onclick = closeWordImport;
+document.getElementById('pickFile').onclick = () => fileInput.click();
+fileInput.onchange = () => {
+  const f = fileInput.files && fileInput.files[0];
+  if (!f) return;
+  const fr = new FileReader();
+  fr.onload = () => { importText.value = String(fr.result || '').slice(0, 20000); importMsg.textContent = '已读取 ' + f.name; };
+  fr.readAsText(f, 'utf-8');
+};
+document.getElementById('applyWords').onclick = () => {
+  const list = parseWordList(importText.value);
+  if (list.length < 8) { importMsg.style.color = COL.rose; importMsg.textContent = '至少 8 个词（现在 ' + list.length + ' 个）'; return; }
+  store.set('words', list);
+  importMsg.style.color = COL.mint;
+  importMsg.textContent = '已导入 ' + list.length + ' 个词';
+  if (currentGame && currentGame.reloadWords) currentGame.reloadWords();
+  setTimeout(closeWordImport, 550);
+};
+
+class TypingGame {
+  constructor() { this.reloadWords(); this.reset(); }
+  reloadWords() {
+    const saved = store.get('words', null);
+    const custom = saved && saved.length >= 8;
+    this.bank = custom ? saved : DEFAULT_WORDS;
+    this.source = custom ? '自定义词库 · ' + saved.length + ' 词' : '内置词库 · ' + DEFAULT_WORDS.length + ' 词';
+  }
+  reset() {
+    this.words = []; this.buffer = ''; this.locked = null;
+    this.hearts = 5; this.score = 0; this.combo = 0; this.kills = 0; this.wave = 1;
+    this.spawnTimer = 0.2; this.correct = 0; this.typed = 0; this.flash = 0;
+    this.startAt = performance.now(); this.over = false; this.particles = [];
+    this.arena = { x: 20, y: 136, w: W - 40, h: 454 };
+    this.laneW = this.arena.w / 4;
+    this.barY = this.arena.y + this.arena.h + 10;
+  }
+  laneX(lane) { return this.arena.x + lane * this.laneW + 14; }
+  spawn() {
+    const free = [0, 1, 2, 3].filter(l => !this.words.some(w => w.lane === l && w.y < this.arena.y + 70));
+    if (!free.length) return;
+    const lane = free[(Math.random() * free.length) | 0];
+    const used = new Set(this.words.map(w => w.txt));
+    const pool = this.bank.filter(([w]) => !used.has(w) && w.length <= 11);
+    if (!pool.length) return;
+    const [w, meaning] = pool[(Math.random() * pool.length) | 0];
+    this.words.push({ txt: w, meaning, lane, y: this.arena.y + 16, v: 26 + this.wave * 7 + Math.random() * 10 });
+  }
+  key(e, k) {
+    if (this.over) { if (k === 'r' || k === ' ') this.reset(); return; }
+    if (k === 'i') { openWordImport(); return; }
+    if (k === 'Backspace') { this.buffer = ''; this.locked = null; return; }
+    if (!/^[a-z]$/.test(k)) return;
+    this.typed++;
+    if (!this.locked) {
+      const cands = this.words.filter(w => w.txt[0] === k);
+      if (!cands.length) { this.miss(); return; }
+      this.locked = cands.reduce((a, b) => (b.y > a.y ? b : a));
+      this.buffer = k; this.correct++;
+      return;
+    }
+    if (this.locked.txt[this.buffer.length] === k) {
+      this.buffer += k; this.correct++;
+      if (this.buffer === this.locked.txt) this.kill(this.locked);
+    } else {
+      this.miss();
+    }
+  }
+  miss() { this.combo = 0; this.buffer = ''; this.locked = null; this.flash = 0.28; }
+  kill(word) {
+    this.words = this.words.filter(w => w !== word);
+    this.kills++; this.combo++;
+    this.wave = 1 + Math.floor(this.kills / 8);
+    this.score += Math.round((word.txt.length * 16 + 20) * (1 + Math.min(2.4, this.combo * 0.12)));
+    this.buffer = ''; this.locked = null;
+    for (let i = 0; i < 12; i++) {
+      this.particles.push({ x: this.laneX(word.lane) + 30 + Math.random() * 60, y: word.y - 8,
+        vx: (Math.random() - .5) * 170, vy: -Math.random() * 130, life: .5 + Math.random() * .3 });
+    }
+    const best = store.get('best_typing', 0);
+    if (this.score > best) store.set('best_typing', this.score);
+  }
+  tick(dt) {
+    if (this.flash > 0) this.flash -= dt;
+    if (this.over) return;
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0 && this.words.length < 9) {
+      this.spawn();
+      this.spawnTimer = Math.max(0.52, 1.25 - this.wave * 0.05);
+    }
+    const bottom = this.arena.y + this.arena.h;
+    for (const w of this.words.slice()) {
+      w.y += w.v * dt;
+      if (w.y > bottom - 20) {
+        this.words = this.words.filter(x => x !== w);
+        if (this.locked === w) { this.locked = null; this.buffer = ''; }
+        this.hearts--; this.combo = 0; this.flash = 0.35;
+        if (this.hearts <= 0) {
+          this.over = true;
+          const best = store.get('best_typing', 0);
+          if (this.score > best) store.set('best_typing', this.score);
+        }
+      }
+    }
+    for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; p.life -= dt; }
+    this.particles = this.particles.filter(p => p.life > 0);
+  }
+  draw() {
+    drawBackdrop();
+    drawTop('下落打字', 'FALLING WORDS', COL.mint, 'typing');
+    const a = this.arena;
+
+    rr(a.x, a.y, a.w, a.h, 14);
+    ctx.fillStyle = 'rgba(8,7,6,0.55)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.save();
+    rr(a.x, a.y, a.w, a.h, 14); ctx.clip();
+    ctx.strokeStyle = 'rgba(255,255,255,.05)';
+    for (let i = 1; i < 4; i++) {
+      const x = a.x + i * this.laneW;
+      ctx.beginPath(); ctx.moveTo(x, a.y); ctx.lineTo(x, a.y + a.h); ctx.stroke();
+    }
+    const dg = ctx.createLinearGradient(0, a.y + a.h - 90, 0, a.y + a.h);
+    dg.addColorStop(0, 'rgba(255,100,120,0)');
+    dg.addColorStop(1, 'rgba(255,100,120,.16)');
+    ctx.fillStyle = dg; ctx.fillRect(a.x, a.y + a.h - 90, a.w, 90);
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = 'rgba(255,100,120,.45)';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y + a.h - 20); ctx.lineTo(a.x + a.w, a.y + a.h - 20); ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (const w of this.words) {
+      const isLocked = this.locked === w;
+      const typed = isLocked ? this.buffer.length : 0;
+      const size = isLocked ? 22 : 20;
+      ctx.font = '700 ' + size + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+      const full = ctx.measureText(w.txt).width;
+      const x = this.laneX(w.lane);
+      if (isLocked) {
+        rr(x - 10, w.y - 24, full + 20, 40, 10);
+        ctx.fillStyle = 'rgba(69,214,165,.14)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(69,214,165,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      const pre = w.txt.slice(0, typed), rest = w.txt.slice(typed);
+      ctx.fillStyle = COL.gold; ctx.fillText(pre, x, w.y);
+      const pw = ctx.measureText(pre).width;
+      ctx.fillStyle = isLocked ? '#EAF7F1' : 'rgba(246,239,227,.92)';
+      ctx.fillText(rest, x + pw, w.y);
+      if (w.meaning) text(w.meaning, x + full + 10, w.y + 1, { size: 11.5, color: 'rgba(169,155,138,.85)' });
+    }
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, p.life * 2);
+      ctx.fillStyle = COL.gold;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    const by = this.barY, bh = H - by - 18;
+    rr(a.x, by, a.w, bh, 14);
+    ctx.fillStyle = this.flash > 0 ? 'rgba(255,100,120,.16)' : 'rgba(28,24,20,.92)'; ctx.fill();
+    ctx.strokeStyle = this.flash > 0 ? 'rgba(255,100,120,.7)' : 'rgba(255,255,255,.09)';
+    ctx.lineWidth = this.flash > 0 ? 2 : 1; ctx.stroke();
+
+    if (this.locked) {
+      ctx.font = '700 24px ui-monospace,SFMono-Regular,Menlo,monospace';
+      text(this.buffer, a.x + 22, by + 38, { size: 24, weight: 700, color: COL.gold, family: 'ui-monospace,monospace' });
+      const tw = ctx.measureText(this.buffer).width;
+      text(this.locked.txt.slice(this.buffer.length), a.x + 22 + tw, by + 38,
+        { size: 24, weight: 700, color: 'rgba(246,239,227,.55)', family: 'ui-monospace,monospace' });
+      if (this.locked.meaning) text(this.locked.meaning, a.x + a.w - 140, by + 38, { size: 14, color: COL.mint, align: 'right' });
+    } else {
+      text('敲字母击落单词…', a.x + 22, by + 38, { size: 18, color: 'rgba(169,155,138,.75)' });
+    }
+    chip('I 换词表', a.x + a.w - 112, by + 15, COL.muted, 12);
+
+    for (let i = 0; i < 5; i++) {
+      text('♥', a.x + 18 + i * 19, a.y - 18, { size: 16, color: i < this.hearts ? COL.rose : 'rgba(255,255,255,.16)' });
+    }
+    text(this.score + ' 分', a.x + 18, a.y - 46, { size: 22, weight: 800 });
+    if (this.combo > 1) chip('连击 ×' + this.combo, a.x + 112, a.y - 46, COL.gold);
+    const secs = Math.max(1, (performance.now() - this.startAt) / 1000);
+    const wpm = Math.round(this.correct / 5 / (secs / 60));
+    const acc = this.typed ? Math.round(this.correct / this.typed * 100) : 100;
+    text(this.source + '   ' + wpm + ' WPM   ' + acc + '%', a.x + a.w - 112, a.y - 18, { size: 12.5, color: COL.muted, align: 'right' });
+    chip('第 ' + this.wave + ' 波', a.x + a.w - 96, a.y - 46, COL.mint);
+
+    if (this.over) {
+      rr(a.x, a.y, a.w, a.h, 14); ctx.fillStyle = 'rgba(8,6,5,.74)'; ctx.fill();
+      text('打完了', a.x + a.w / 2, a.y + a.h / 2 - 30, { size: 34, weight: 800, align: 'center' });
+      text(this.score + ' 分 · 击落 ' + this.kills + ' 词', a.x + a.w / 2, a.y + a.h / 2 + 8, { size: 15, color: COL.muted, align: 'center' });
+      text('空格 / R 再来一局 · Esc 回大厅', a.x + a.w / 2, a.y + a.h / 2 + 44, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   2 · 俄罗斯方块
+   ========================================================= */
+const TETRO = [
+  { c: COL.mint,   s: [[1,1,1,1]] },
+  { c: COL.violet, s: [[1,0,0],[1,1,1]] },
+  { c: COL.gold,   s: [[0,0,1],[1,1,1]] },
+  { c: COL.cream,  s: [[1,1],[1,1]] },
+  { c: COL.rose,   s: [[0,1,1],[1,1,0]] },
+  { c: '#6FD3FF',  s: [[1,1,0],[0,1,1]] },
+  { c: '#FFB86B',  s: [[0,1,0],[1,1,1]] }
+];
+
+class TetrisGame {
+  constructor() { this.reset(); }
+  reset() {
+    this.cols = 10; this.rows = 20; this.cell = 26;
+    this.board = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
+    this.score = 0; this.lines = 0; this.level = 1;
+    this.dropTimer = 0; this.paused = false; this.over = false;
+    this.next = this.randPiece(); this.spawn();
+  }
+  randPiece() {
+    const p = TETRO[(Math.random() * TETRO.length) | 0];
+    return { c: p.c, s: p.s.map(r => r.slice()) };
+  }
+  spawn() {
+    const p = this.next;
+    this.next = this.randPiece();
+    this.piece = { c: p.c, s: p.s.map(r => r.slice()), x: Math.floor((this.cols - p.s[0].length) / 2), y: 0 };
+    if (this.collide(this.piece.s, this.piece.x, this.piece.y)) { this.over = true; this.saveBest(); }
+  }
+  collide(shape, ox, oy) {
+    for (let y = 0; y < shape.length; y++) for (let x = 0; x < shape[y].length; x++) {
+      if (!shape[y][x]) continue;
+      const bx = ox + x, by = oy + y;
+      if (bx < 0 || bx >= this.cols || by >= this.rows) return true;
+      if (by >= 0 && this.board[by][bx]) return true;
+    }
+    return false;
+  }
+  rotate() {
+    const s = this.piece.s;
+    const r = s[0].map((_, i) => s.map(row => row[i]).reverse());
+    for (const dx of [0, -1, 1, -2, 2]) {
+      if (!this.collide(r, this.piece.x + dx, this.piece.y)) { this.piece.s = r; this.piece.x += dx; return; }
+    }
+  }
+  move(dx) { if (!this.collide(this.piece.s, this.piece.x + dx, this.piece.y)) this.piece.x += dx; }
+  softDrop() {
+    if (!this.collide(this.piece.s, this.piece.x, this.piece.y + 1)) { this.piece.y++; this.score += 1; return true; }
+    this.lock(); return false;
+  }
+  hardDrop() { while (this.softDrop()) {} }
+  lock() {
+    this.piece.s.forEach((row, y) => row.forEach((v, x) => {
+      if (v && this.piece.y + y >= 0) this.board[this.piece.y + y][this.piece.x + x] = this.piece.c;
+    }));
+    let cleared = 0;
+    for (let y = this.rows - 1; y >= 0; y--) {
+      if (this.board[y].every(v => v)) {
+        this.board.splice(y, 1); this.board.unshift(Array(this.cols).fill(null));
+        cleared++; y++;
+      }
+    }
+    if (cleared) {
+      this.lines += cleared;
+      this.score += [0, 100, 300, 500, 800][cleared] * this.level;
+      this.level = 1 + Math.floor(this.lines / 10);
+    }
+    this.saveBest();
+    this.spawn();
+  }
+  saveBest() {
+    const best = store.get('best_tetris', 0);
+    if (this.score > best) store.set('best_tetris', this.score);
+  }
+  key(e, k) {
+    if (this.over) { if (k === 'r' || k === ' ') this.reset(); return; }
+    if (k === 'p') { this.paused = !this.paused; return; }
+    if (this.paused) return;
+    if (k === 'ArrowLeft' || k === 'a') this.move(-1);
+    else if (k === 'ArrowRight' || k === 'd') this.move(1);
+    else if (k === 'ArrowUp' || k === 'w') this.rotate();
+    else if (k === 'ArrowDown' || k === 's') this.softDrop();
+    else if (k === ' ') this.hardDrop();
+    else if (k === 'r') this.reset();
+  }
+  tick(dt) {
+    if (this.paused || this.over) return;
+    this.dropTimer += dt;
+    const speed = Math.max(0.06, 0.62 - (this.level - 1) * 0.05);
+    while (this.dropTimer >= speed) { this.dropTimer -= speed; this.softDrop(); }
+  }
+  cellAt(x, y, color) {
+    const px = this.ox + x * this.cell, py = this.oy + y * this.cell, c = this.cell;
+    rr(px + 1, py + 1, c - 2, c - 2, 4);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.globalAlpha = .35;
+    rr(px + 3, py + 3, c - 6, (c - 6) * .40, 3);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  draw() {
+    drawBackdrop();
+    drawTop('俄罗斯方块', 'TETRIS', COL.violet, 'tetris');
+    this.cell = 26;
+    const bw = this.cols * this.cell, bh = this.rows * this.cell;
+    this.ox = 300;
+    this.oy = 100;
+
+    rr(this.ox - 10, this.oy - 10, bw + 20, bh + 20, 14);
+    ctx.fillStyle = 'rgba(8,7,6,.55)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,.035)';
+    for (let x = 1; x < this.cols; x++) { ctx.beginPath(); ctx.moveTo(this.ox + x * this.cell, this.oy); ctx.lineTo(this.ox + x * this.cell, this.oy + bh); ctx.stroke(); }
+    for (let y = 1; y < this.rows; y++) { ctx.beginPath(); ctx.moveTo(this.ox, this.oy + y * this.cell); ctx.lineTo(this.ox + bw, this.oy + y * this.cell); ctx.stroke(); }
+
+    if (!this.over) {
+      let gy = this.piece.y;
+      while (!this.collide(this.piece.s, this.piece.x, gy + 1)) gy++;
+      this.piece.s.forEach((row, y) => row.forEach((v, x) => {
+        if (!v) return;
+        rr(this.ox + (this.piece.x + x) * this.cell + 3, this.oy + (gy + y) * this.cell + 3, this.cell - 6, this.cell - 6, 4);
+        ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1; ctx.stroke();
+      }));
+    }
+    for (let y = 0; y < this.rows; y++) for (let x = 0; x < this.cols; x++) {
+      if (this.board[y][x]) this.cellAt(x, y, this.board[y][x]);
+    }
+    if (!this.over) {
+      this.piece.s.forEach((row, y) => row.forEach((v, x) => {
+        if (v && this.piece.y + y >= 0) this.cellAt(this.piece.x + x, this.piece.y + y, this.piece.c);
+      }));
+    }
+
+    const sx = this.ox + bw + 40;
+    let sy = this.oy + 14;
+    const stat = (t, v, color) => {
+      text(t, sx, sy, { size: 11.5, color: COL.muted });
+      text(String(v), sx, sy + 30, { size: 24, weight: 800, color: color || COL.cream });
+      sy += 64;
+    };
+    stat('分数', this.score, COL.gold);
+    stat('消除行', this.lines);
+    stat('等级', this.level, COL.mint);
+    text('下一个', sx, sy + 2, { size: 11.5, color: COL.muted });
+    this.next.s.forEach((row, y) => row.forEach((v, x) => {
+      if (!v) return;
+      rr(sx + x * 20, sy + 16 + y * 20, 18, 18, 4);
+      ctx.fillStyle = this.next.c; ctx.fill();
+    }));
+
+    text('← → 移动 · ↑ 旋转 · ↓ 加速', 28, H - 96, { size: 12, color: 'rgba(169,155,138,.85)' });
+    text('空格 直落 · P 暂停 · R 重开 · Esc 返回', 28, H - 74, { size: 12, color: 'rgba(169,155,138,.85)' });
+
+    if (this.paused && !this.over) {
+      rr(this.ox - 10, this.oy - 10, bw + 20, bh + 20, 14); ctx.fillStyle = 'rgba(8,6,5,.72)'; ctx.fill();
+      text('暂停', this.ox + bw / 2, this.oy + bh / 2, { size: 30, weight: 800, align: 'center' });
+    }
+    if (this.over) {
+      rr(this.ox - 10, this.oy - 10, bw + 20, bh + 20, 14); ctx.fillStyle = 'rgba(8,6,5,.8)'; ctx.fill();
+      text('堆到顶了', this.ox + bw / 2, this.oy + bh / 2 - 24, { size: 30, weight: 800, align: 'center' });
+      text(this.score + ' 分 · ' + this.lines + ' 行', this.ox + bw / 2, this.oy + bh / 2 + 10, { size: 14, color: COL.muted, align: 'center' });
+      text('空格 / R 重开 · Esc 回大厅', this.ox + bw / 2, this.oy + bh / 2 + 44, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   3 · 2048
+   ========================================================= */
+class Game2048 {
+  constructor() { this.reset(); }
+  reset() {
+    this.n = 4;
+    this.grid = Array.from({ length: this.n }, () => Array(this.n).fill(0));
+    this.score = 0; this.over = false; this.won = false;
+    this.anim = 0;
+    this.addTile(); this.addTile();
+  }
+  addTile() {
+    const empty = [];
+    for (let y = 0; y < this.n; y++) for (let x = 0; x < this.n; x++) if (!this.grid[y][x]) empty.push([x, y]);
+    if (!empty.length) return;
+    const [x, y] = empty[(Math.random() * empty.length) | 0];
+    this.grid[y][x] = Math.random() < 0.9 ? 2 : 4;
+  }
+  key(e, k) {
+    if (k === 'r') { this.reset(); return; }
+    if (this.over) { if (k === ' ' || k === 'Enter') this.reset(); return; }
+    let dir = null;
+    if (k === 'ArrowLeft' || k === 'a') dir = 'left';
+    else if (k === 'ArrowRight' || k === 'd') dir = 'right';
+    else if (k === 'ArrowUp' || k === 'w') dir = 'up';
+    else if (k === 'ArrowDown' || k === 's') dir = 'down';
+    if (!dir) return;
+    if (this.slide(dir)) { this.addTile(); this.anim = 0.12; this.checkOver(); }
+  }
+  line(vals) {
+    let arr = vals.filter(v => v);
+    for (let i = 0; i < arr.length - 1; i++) {
+      if (arr[i] === arr[i + 1]) { arr[i] *= 2; this.score += arr[i]; if (arr[i] >= 2048) this.won = true; arr.splice(i + 1, 1); }
+    }
+    while (arr.length < this.n) arr.push(0);
+    return arr;
+  }
+  slide(dir) {
+    const before = JSON.stringify(this.grid);
+    const n = this.n;
+    for (let i = 0; i < n; i++) {
+      if (dir === 'left' || dir === 'right') {
+        let row = this.grid[i].slice();
+        if (dir === 'right') row.reverse();
+        row = this.line(row);
+        if (dir === 'right') row.reverse();
+        this.grid[i] = row;
+      } else {
+        let col = [];
+        for (let y = 0; y < n; y++) col.push(this.grid[y][i]);
+        if (dir === 'down') col.reverse();
+        col = this.line(col);
+        if (dir === 'down') col.reverse();
+        for (let y = 0; y < n; y++) this.grid[y][i] = col[y];
+      }
+    }
+    return JSON.stringify(this.grid) !== before;
+  }
+  checkOver() {
+    const best = store.get('best_g2048', 0);
+    if (this.score > best) store.set('best_g2048', this.score);
+    if (this.canMove()) return;
+    this.over = true;
+  }
+  canMove() {
+    for (let y = 0; y < this.n; y++) for (let x = 0; x < this.n; x++) {
+      if (!this.grid[y][x]) return true;
+      if (x + 1 < this.n && this.grid[y][x] === this.grid[y][x + 1]) return true;
+      if (y + 1 < this.n && this.grid[y][x] === this.grid[y + 1][x]) return true;
+    }
+    return false;
+  }
+  tick(dt) { if (this.anim > 0) this.anim -= dt; }
+  draw() {
+    drawBackdrop();
+    drawTop('2048', 'MERGE THE NUMBERS', COL.gold, 'g2048');
+    const size = 104, gap = 12, n = this.n;
+    const bw = n * size + (n - 1) * gap;
+    const ox = Math.round((W - bw) / 2), oy = 150;
+
+    rr(ox - 14, oy - 14, bw + 28, bw + 28, 18);
+    ctx.fillStyle = 'rgba(8,7,6,.55)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke();
+
+    const colors = { 2:'#3A3129', 4:'#4A3C2D', 8:'#7A5327', 16:'#9A5F22', 32:'#C97E2A',
+                     64:'#E39A34', 128:'#E8B455', 256:'#F2C46B', 512:'#F7D08C', 1024:'#FFE0A8', 2048:'#FFEB6B' };
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const px = ox + x * (size + gap), py = oy + y * (size + gap);
+      rr(px, py, size, size, 12);
+      ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fill();
+      const v = this.grid[y][x];
+      if (!v) continue;
+      rr(px, py, size, size, 12);
+      ctx.fillStyle = colors[v] || '#FFEB6B'; ctx.fill();
+      const dark = v >= 128;
+      text(String(v), px + size / 2, py + size / 2 + (v >= 1000 ? 12 : 13),
+        { size: v >= 1000 ? 32 : 38, weight: 800, color: dark ? '#1A1206' : '#F6EFE3', align: 'center' });
+    }
+
+    text('分数 ' + this.score, ox, 124, { size: 18, weight: 700, color: COL.gold });
+    text('最高 ' + store.get('best_g2048', 0), ox + bw, 124, { size: 13, color: COL.muted, align: 'right' });
+    text('↑↓←→ / WASD 合并', 28, H - 96, { size: 12, color: 'rgba(169,155,138,.85)' });
+    text('R 重开 · Esc 返回', 28, H - 74, { size: 12, color: 'rgba(169,155,138,.85)' });
+
+    if (this.over) {
+      rr(ox - 14, oy - 14, bw + 28, bw + 28, 18); ctx.fillStyle = 'rgba(8,6,5,.78)'; ctx.fill();
+      text('走不动了', W / 2, oy + bw / 2 - 20, { size: 32, weight: 800, align: 'center' });
+      text(this.score + ' 分', W / 2, oy + bw / 2 + 16, { size: 16, color: COL.muted, align: 'center' });
+      text('空格 / R 重开 · Esc 回大厅', W / 2, oy + bw / 2 + 52, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   4 · 贪吃蛇
+   ========================================================= */
+class SnakeGame {
+  constructor() { this.reset(); }
+  reset() {
+    this.n = 22; this.cell = 24;
+    this.snake = [{ x: 10, y: 11 }, { x: 9, y: 11 }, { x: 8, y: 11 }];
+    this.dir = { x: 1, y: 0 };
+    this.nextDir = { x: 1, y: 0 };
+    this.acc = 0; this.over = false; this.started = false; this.eaten = 0;
+    this.placeFood();
+  }
+  placeFood() {
+    const free = [];
+    for (let y = 0; y < this.n; y++) for (let x = 0; x < this.n; x++) {
+      if (!this.snake.some(s => s.x === x && s.y === y)) free.push([x, y]);
+    }
+    const [x, y] = free[(Math.random() * free.length) | 0];
+    this.food = { x, y };
+  }
+  get speed() { return Math.max(0.075, 0.19 - this.eaten * 0.004); }
+  key(e, k) {
+    if (k === 'r') { this.reset(); return; }
+    if (this.over) { if (k === ' ' || k === 'Enter') this.reset(); return; }
+    const set = (x, y) => {
+      if (this.snake.length > 1 && this.dir.x === -x && this.dir.y === -y) return;
+      this.nextDir = { x, y };
+      this.started = true;
+    };
+    if (k === 'ArrowLeft' || k === 'a') set(-1, 0);
+    else if (k === 'ArrowRight' || k === 'd') set(1, 0);
+    else if (k === 'ArrowUp' || k === 'w') set(0, -1);
+    else if (k === 'ArrowDown' || k === 's') set(0, 1);
+    else if (k === ' ') this.started = true;
+  }
+  tick(dt) {
+    if (this.over || !this.started) return;
+    this.acc += dt;
+    while (this.acc >= this.speed) {
+      this.acc -= this.speed;
+      this.step();
+    }
+  }
+  step() {
+    this.dir = { ...this.nextDir };
+    const head = { x: this.snake[0].x + this.dir.x, y: this.snake[0].y + this.dir.y };
+    if (head.x < 0 || head.y < 0 || head.x >= this.n || head.y >= this.n ||
+        this.snake.some(s => s.x === head.x && s.y === head.y)) {
+      this.over = true;
+      const best = store.get('best_snake', 0);
+      const score = this.eaten * 10;
+      if (score > best) store.set('best_snake', score);
+      return;
+    }
+    this.snake.unshift(head);
+    if (head.x === this.food.x && head.y === this.food.y) {
+      this.eaten++;
+      this.placeFood();
+    } else {
+      this.snake.pop();
+    }
+  }
+  draw() {
+    drawBackdrop();
+    drawTop('贪吃蛇', 'SNAKE', COL.mint, 'snake');
+    const cell = 24, sz = this.n * cell;
+    const ox = Math.round((W - sz) / 2), oy = 120;
+
+    rr(ox - 12, oy - 12, sz + 24, sz + 24, 16);
+    ctx.fillStyle = 'rgba(8,7,6,.55)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,.03)';
+    for (let i = 1; i < this.n; i++) {
+      ctx.beginPath(); ctx.moveTo(ox + i * cell, oy); ctx.lineTo(ox + i * cell, oy + sz); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ox, oy + i * cell); ctx.lineTo(ox + sz, oy + i * cell); ctx.stroke();
+    }
+
+    // 食物
+    ctx.beginPath();
+    ctx.arc(ox + this.food.x * cell + cell / 2, oy + this.food.y * cell + cell / 2, cell * 0.33, 0, 7);
+    ctx.fillStyle = COL.rose; ctx.fill();
+
+    this.snake.forEach((s, i) => {
+      rr(ox + s.x * cell + 2, oy + s.y * cell + 2, cell - 4, cell - 4, 6);
+      ctx.fillStyle = i === 0 ? COL.gold : (i % 2 ? COL.mint : '#2FB98C');
+      ctx.globalAlpha = i === 0 ? 1 : Math.max(0.45, 1 - i * 0.02);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    text('分数 ' + this.eaten * 10, 28, 124, { size: 18, weight: 700, color: COL.gold });
+    text('长度 ' + this.snake.length, 28, 148, { size: 13, color: COL.muted });
+    text('↑↓←→ / WASD 转向 · 空格 开始', 28, H - 96, { size: 12, color: 'rgba(169,155,138,.85)' });
+    text('R 重开 · Esc 返回', 28, H - 74, { size: 12, color: 'rgba(169,155,138,.85)' });
+
+    if (!this.started && !this.over) {
+      rr(ox - 12, oy - 12, sz + 24, sz + 24, 16); ctx.fillStyle = 'rgba(8,6,5,.55)'; ctx.fill();
+      text('按方向键开始', W / 2, oy + sz / 2, { size: 26, weight: 800, align: 'center' });
+    }
+    if (this.over) {
+      rr(ox - 12, oy - 12, sz + 24, sz + 24, 16); ctx.fillStyle = 'rgba(8,6,5,.8)'; ctx.fill();
+      text('撞上了', W / 2, oy + sz / 2 - 22, { size: 32, weight: 800, align: 'center' });
+      text('吃了 ' + this.eaten + ' 颗 · ' + this.eaten * 10 + ' 分', W / 2, oy + sz / 2 + 14, { size: 15, color: COL.muted, align: 'center' });
+      text('空格 / R 重开 · Esc 回大厅', W / 2, oy + sz / 2 + 50, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   5 · 21 点
+   ========================================================= */
+const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const SUITS = ['♠','♥','♦','♣'];
+
+class BlackjackGame {
+  constructor() { this.chips = store.get('chips', 200); this.reset(true); }
+  newDeck() {
+    const d = [];
+    for (const s of SUITS) for (const r of RANKS) d.push({ r, s });
+    for (let i = d.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [d[i], d[j]] = [d[j], d[i]]; }
+    return d;
+  }
+  reset(keepChips) {
+    this.deck = this.newDeck();
+    this.player = []; this.dealer = [];
+    this.state = 'play'; this.msg = '';
+    this.bet = 10;
+    if (!keepChips) this.chips = 200;
+    if (this.chips < this.bet) this.chips = 200;
+    this.chips -= this.bet;
+    store.set('chips', this.chips);
+    this.player.push(this.deck.pop(), this.deck.pop());
+    this.dealer.push(this.deck.pop(), this.deck.pop());
+    if (this.value(this.player) === 21) this.stand();
+  }
+  value(hand) {
+    let total = 0, aces = 0;
+    for (const c of hand) {
+      if (c.r === 'A') { total += 11; aces++; }
+      else if (['J','Q','K'].includes(c.r)) total += 10;
+      else total += Number(c.r);
+    }
+    while (total > 21 && aces > 0) { total -= 10; aces--; }
+    return total;
+  }
+  hit() {
+    if (this.state !== 'play') return;
+    this.player.push(this.deck.pop());
+    if (this.value(this.player) > 21) this.finish('爆牌了');
+  }
+  stand() {
+    if (this.state !== 'play') return;
+    this.state = 'dealer';
+    const step = () => {
+      if (this.value(this.dealer) < 17) { this.dealer.push(this.deck.pop()); setTimeout(step, 320); }
+      else this.settle();
+    };
+    setTimeout(step, 260);
+  }
+  settle() {
+    const p = this.value(this.player), d = this.value(this.dealer);
+    if (d > 21) this.finish('庄家爆牌，你赢了');
+    else if (p > d) this.finish('你赢了');
+    else if (p < d) this.finish('庄家赢');
+    else this.finish('平手');
+  }
+  finish(msg) {
+    this.state = 'end';
+    this.msg = msg;
+    const p = this.value(this.player), d = this.value(this.dealer);
+    const blackjack = this.player.length === 2 && p === 21;
+    if (/赢/.test(msg)) {
+      this.chips += this.bet * (blackjack ? 2.5 : 2);
+    } else if (/平手/.test(msg)) {
+      this.chips += this.bet;
+    }
+    store.set('chips', this.chips);
+    if (this.chips > store.get('best_blackjack', 0)) store.set('best_blackjack', this.chips);
+  }
+  key(e, k) {
+    if (k === 'h') this.hit();
+    else if (k === 's') this.stand();
+    else if (k === ' ' || k === 'Enter') { if (this.state === 'end') this.reset(true); }
+    else if (k === 'c') { this.chips += 200; store.set('chips', this.chips); }
+    else if (k === 'r') this.reset(true);
+  }
+  tick() {}
+  drawCard(x, y, card, hidden) {
+    const w = 78, h = 112;
+    rr(x, y, w, h, 9);
+    ctx.fillStyle = hidden ? '#2A1F1A' : '#F7F1E6';
+    ctx.fill();
+    ctx.strokeStyle = hidden ? 'rgba(242,180,81,.45)' : 'rgba(0,0,0,.18)';
+    ctx.lineWidth = 1.2; ctx.stroke();
+    if (hidden) {
+      rr(x + 8, y + 8, w - 16, h - 16, 6);
+      ctx.strokeStyle = 'rgba(242,180,81,.35)'; ctx.stroke();
+      return;
+    }
+    const red = card.s === '♥' || card.s === '♦';
+    const col = red ? '#D2435A' : '#221A15';
+    text(card.r, x + 10, y + 26, { size: 20, weight: 800, color: col });
+    text(card.s, x + 10, y + 46, { size: 16, color: col });
+    text(card.s, x + w / 2, y + h / 2 + 16, { size: 34, color: col, align: 'center' });
+  }
+  draw() {
+    drawBackdrop();
+    drawTop('21 点', 'BLACKJACK', COL.rose, 'blackjack');
+
+    text('庄家 ' + (this.state === 'play' ? this.value([this.dealer[0]]) + ' + ?' : this.value(this.dealer)),
+      W / 2, 128, { size: 15, weight: 700, color: COL.muted, align: 'center' });
+    const dw = this.dealer.length * 88;
+    this.dealer.forEach((c, i) => {
+      this.drawCard(W / 2 - dw / 2 + i * 88, 146, c, this.state === 'play' && i === 1);
+    });
+
+    text('你 ' + this.value(this.player), W / 2, 330, { size: 15, weight: 700, color: COL.gold, align: 'center' });
+    const pw = this.player.length * 88;
+    this.player.forEach((c, i) => {
+      this.drawCard(W / 2 - pw / 2 + i * 88, 348, c, false);
+    });
+
+    // 筹码与操作
+    chip('筹码 ' + this.chips, 28, H - 118, COL.gold, 12);
+    chip('底注 10', 148, H - 118, COL.muted, 12);
+    text('H 要牌 · S 停牌 · 空格 再来一局', 28, H - 70, { size: 12, color: 'rgba(169,155,138,.85)' });
+    text('C 补筹码 · R 重开 · Esc 返回', 28, H - 48, { size: 12, color: 'rgba(169,155,138,.85)' });
+
+    if (this.state === 'end') {
+      rr(280, 470, 400, 96, 16);
+      ctx.fillStyle = 'rgba(8,6,5,.72)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(242,180,81,.35)'; ctx.stroke();
+      text(this.msg, W / 2, 508, { size: 22, weight: 800, align: 'center' });
+      text('空格 再来一局', W / 2, 540, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   6 · 弹弹坦克（Tank Trouble 式）
+   ========================================================= */
+class TankGame {
+  constructor() { this.reset(); }
+  reset() {
+    this.arena = { x: 140, y: 120, w: 680, h: 470 };
+    this.blocks = [
+      { x: 380, y: 210, w: 40, h: 180 },
+      { x: 540, y: 330, w: 150, h: 34 },
+      { x: 250, y: 380, w: 120, h: 34 },
+      { x: 470, y: 150, w: 34, h: 90 }
+    ];
+    this.player = this.makeTank(this.arena.x + 90, this.arena.y + this.arena.h - 90, 0, COL.gold, true);
+    this.ai = this.makeTank(this.arena.x + this.arena.w - 90, this.arena.y + 90, Math.PI, COL.mint, false);
+    this.bullets = [];
+    this.rounds = { p: 0, a: 0 };
+    this.over = false;
+    this.aiTimer = 0;
+    this.aiDir = { fwd: 0, turn: 0 };
+    this.aiFire = 1.2;
+  }
+  makeTank(x, y, angle, color, human) {
+    return { x, y, angle, color, human, hp: 3, cool: 0, speed: 96, turn: 2.4 };
+  }
+  key(e, k) {
+    if (this.over) { if (k === ' ' || k === 'r') this.reset(); return; }
+    if (k === ' ' && this.player.cool <= 0) this.fire(this.player);
+  }
+  fire(t) {
+    const bx = t.x + Math.cos(t.angle) * 22, by = t.y + Math.sin(t.angle) * 22;
+    this.bullets.push({ x: bx, y: by, vx: Math.cos(t.angle) * 340, vy: Math.sin(t.angle) * 340, owner: t, bounces: 0, life: 6 });
+    t.cool = 0.42;
+  }
+  circleRect(cx, cy, r, b) {
+    const nx = Math.max(b.x, Math.min(cx, b.x + b.w));
+    const ny = Math.max(b.y, Math.min(cy, b.y + b.h));
+    return (cx - nx) ** 2 + (cy - ny) ** 2 <= r * r;
+  }
+  insideTank(b, t) {
+    if (b.owner === t) return false;
+    return (b.x - t.x) ** 2 + (b.y - t.y) ** 2 <= 15 ** 2;
+  }
+  tick(dt) {
+    if (this.over) return;
+    const p = this.player;
+    p.cool = Math.max(0, p.cool - dt);
+    if (keys.has('ArrowLeft')) p.angle -= p.turn * dt;
+    if (keys.has('ArrowRight')) p.angle += p.turn * dt;
+    let move = 0;
+    if (keys.has('ArrowUp')) move = 1;
+    if (keys.has('ArrowDown')) move = -0.65;
+    if (move) this.drive(p, move, dt);
+
+    // AI
+    this.aiTimer -= dt;
+    this.aiFire -= dt;
+    const a = this.ai;
+    a.cool = Math.max(0, a.cool - dt);
+    const want = Math.atan2(p.y - a.y, p.x - a.x);
+    let diff = ((want - a.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    a.angle += Math.max(-a.turn * dt, Math.min(a.turn * dt, diff));
+    if (this.aiTimer <= 0) {
+      this.aiTimer = 0.8 + Math.random() * 1.1;
+      this.aiDir = { fwd: Math.random() < 0.55 ? 1 : -0.5, turn: (Math.random() - 0.5) * 0.6 };
+    }
+    this.drive(a, this.aiDir.fwd, dt);
+    a.angle += this.aiDir.turn * dt;
+    if (Math.abs(diff) < 0.22 && this.aiFire <= 0 && a.cool <= 0) { this.fire(a); this.aiFire = 1.1 + Math.random() * 0.9; }
+
+    // 子弹
+    for (const b of this.bullets.slice()) {
+      b.life -= dt;
+      const steps = 3;
+      for (let s = 0; s < steps; s++) {
+        b.x += (b.vx * dt) / steps;
+        b.y += (b.vy * dt) / steps;
+        // 墙面反弹
+        if (b.x < this.arena.x + 5) { b.x = this.arena.x + 5; b.vx = Math.abs(b.vx); b.bounces++; }
+        if (b.x > this.arena.x + this.arena.w - 5) { b.x = this.arena.x + this.arena.w - 5; b.vx = -Math.abs(b.vx); b.bounces++; }
+        if (b.y < this.arena.y + 5) { b.y = this.arena.y + 5; b.vy = Math.abs(b.vy); b.bounces++; }
+        if (b.y > this.arena.y + this.arena.h - 5) { b.y = this.arena.y + this.arena.h - 5; b.vy = -Math.abs(b.vy); b.bounces++; }
+        // 方块反弹
+        for (const bl of this.blocks) {
+          if (!this.circleRect(b.x, b.y, 4, bl)) continue;
+          const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
+          if (Math.abs(b.x - cx) / bl.w > Math.abs(b.y - cy) / bl.h) b.vx = -b.vx; else b.vy = -b.vy;
+          b.x += b.vx * 0.004; b.y += b.vy * 0.004;
+          b.bounces++;
+        }
+        // 命中
+        for (const t of [this.player, this.ai]) {
+          if (!this.insideTank(b, t)) continue;
+          t.hp--;
+          b.dead = true;
+          if (t.hp <= 0) this.roundEnd(t);
+        }
+        if (b.bounces > 6 || b.life <= 0) b.dead = true;
+      }
+    }
+    this.bullets = this.bullets.filter(b => !b.dead);
+  }
+  drive(t, dir, dt) {
+    const nx = t.x + Math.cos(t.angle) * t.speed * dir * dt;
+    const ny = t.y + Math.sin(t.angle) * t.speed * dir * dt;
+    const r = 14;
+    if (nx < this.arena.x + r || nx > this.arena.x + this.arena.w - r) return;
+    if (ny < this.arena.y + r || ny > this.arena.y + this.arena.h - r) return;
+    for (const bl of this.blocks) if (this.circleRect(nx, ny, r, bl)) return;
+    t.x = nx; t.y = ny;
+  }
+  roundEnd(loser) {
+    if (loser === this.player) this.rounds.a++; else this.rounds.p++;
+    if (this.rounds.p >= 2 || this.rounds.a >= 2) {
+      this.over = true;
+      const win = this.rounds.p >= 2;
+      if (win) {
+        const best = store.get('best_tank', 0);
+        if (this.rounds.p > best) store.set('best_tank', this.rounds.p);
+      }
+      this.result = win ? '你赢了这场' : 'AI 赢了这场';
+      return;
+    }
+    const keep = this.rounds;
+    const rp = this.rounds.p, ra = this.rounds.a;
+    setTimeout(() => {}, 0);
+    this.player.hp = this.ai.hp = 3;
+    this.bullets = [];
+    this.player.x = this.arena.x + 90;
+    this.player.y = this.arena.y + this.arena.h - 90;
+    this.player.angle = 0;
+    this.ai.x = this.arena.x + this.arena.w - 90;
+    this.ai.y = this.arena.y + 90;
+    this.ai.angle = Math.PI;
+    this.rounds = { p: rp, a: ra };
+  }
+  drawTank(t) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.rotate(t.angle);
+    rr(-15, -13, 30, 26, 7);
+    ctx.fillStyle = t.color; ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.28)';
+    rr(-15, 2, 30, 11, 5); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.5)';
+    rr(2, -3.5, 22, 7, 3); ctx.fill();
+    ctx.restore();
+    // 血条
+    const w = 34;
+    for (let i = 0; i < 3; i++) {
+      rr(t.x - w / 2 + i * 12, t.y - 24, 10, 4, 2);
+      ctx.fillStyle = i < t.hp ? t.color : 'rgba(255,255,255,.16)';
+      ctx.fill();
+    }
+  }
+  draw() {
+    drawBackdrop();
+    drawTop('弹弹坦克', 'TANK TROUBLE', COL.gold, 'tank');
+    const a = this.arena;
+
+    rr(a.x, a.y, a.w, a.h, 14);
+    ctx.fillStyle = 'rgba(10,9,8,.6)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    for (const b of this.blocks) {
+      rr(b.x, b.y, b.w, b.h, 8);
+      ctx.fillStyle = 'rgba(120,96,70,.55)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+
+    this.drawTank(this.ai);
+    this.drawTank(this.player);
+
+    for (const b of this.bullets) {
+      ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, 7);
+      ctx.fillStyle = b.owner === this.player ? COL.gold : COL.mint; ctx.fill();
+      ctx.globalAlpha = .35;
+      ctx.beginPath(); ctx.arc(b.x, b.y, 9, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    text('你 ' + this.rounds.p, 28, 132, { size: 17, weight: 800, color: COL.gold });
+    text('AI ' + this.rounds.a, 28, 156, { size: 17, weight: 800, color: COL.mint });
+    text('先赢 2 局', 28, 178, { size: 12, color: COL.muted });
+    text('↑↓ 前进后退 · ←→ 转炮塔 · 空格 开炮', 28, H - 74, { size: 12, color: 'rgba(169,155,138,.85)' });
+    text('子弹会弹墙，也会打到自己 · Esc 返回', 28, H - 52, { size: 12, color: 'rgba(169,155,138,.85)' });
+
+    if (this.over) {
+      rr(a.x, a.y, a.w, a.h, 14); ctx.fillStyle = 'rgba(8,6,5,.78)'; ctx.fill();
+      text(this.result || '结束', a.x + a.w / 2, a.y + a.h / 2 - 10, { size: 32, weight: 800, align: 'center' });
+      text(this.rounds.p + ' : ' + this.rounds.a, a.x + a.w / 2, a.y + a.h / 2 + 28, { size: 18, color: COL.muted, align: 'center' });
+      text('空格 / R 再来一场 · Esc 回大厅', a.x + a.w / 2, a.y + a.h / 2 + 62, { size: 13, color: COL.gold, align: 'center' });
+    }
+  }
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+function createGame(id) {
+  if (id === 'typing') return new TypingGame();
+  if (id === 'tetris') return new TetrisGame();
+  if (id === 'g2048') return new Game2048();
+  if (id === 'snake') return new SnakeGame();
+  if (id === 'blackjack') return new BlackjackGame();
+  if (id === 'tank') return new TankGame();
+  return null;
+}
+
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (wordBox.classList.contains('on')) { closeWordImport(); return; }
+    if (scene !== 'menu') { backToMenu(); return; }
+  }
+});
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const target = scene === 'menu' ? menu : currentGame;
+  if (target) {
+    if (target.tick) target.tick(dt);
+    if (target.draw) target.draw();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
