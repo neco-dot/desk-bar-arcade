@@ -58,6 +58,62 @@
   }
   #importBox button.primary{background:var(--gold); color:#1A1206; border-color:transparent; font-weight:700}
   #importBox .msg{font-size:12px; color:var(--mint); margin-left:auto}
+
+  /* ===================== 手机 / 触屏 ===================== */
+  body.touch{overflow:hidden; padding:0; touch-action:none; overscroll-behavior:none}
+  body.touch #stage{width:min(calc(100vw - 8px), calc((100vh - 146px) * 1.3714))}
+  body.touch #hint{display:none}
+  body.touch canvas{border-radius:12px}
+  #pad{display:none}
+  body.touch #pad{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    width:min(100vw - 8px, 1000px); padding:0 4px; flex:0 0 auto;
+  }
+  #stick{
+    position:relative; flex:0 0 auto; width:104px; height:104px; border-radius:50%;
+    background:radial-gradient(circle at 50% 42%, rgba(255,255,255,.10), rgba(255,255,255,.03) 62%, rgba(255,255,255,.05));
+    border:1px solid rgba(255,255,255,.16); box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+    touch-action:none; -webkit-user-select:none; user-select:none;
+  }
+  #knob{
+    position:absolute; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px;
+    border-radius:50%; background:radial-gradient(circle at 38% 32%, #FFD89A, #E39A33 62%, #B8721F);
+    border:1px solid rgba(255,255,255,.35); box-shadow:0 6px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.5);
+    transition:transform .06s linear; pointer-events:none;
+  }
+  #mid{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0}
+  #ctx{display:flex; gap:8px; flex-wrap:wrap; justify-content:center}
+  #ctx .pbtn{width:auto; min-width:74px; height:40px; padding:0 12px; border-radius:12px; font-size:13.5px}
+  #btns{display:flex; gap:10px; flex:0 0 auto}
+  .pbtn{
+    width:58px; height:58px; border-radius:50%; border:1px solid rgba(255,255,255,.18);
+    background:rgba(255,255,255,.07); color:var(--cream);
+    font:700 15px/1 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+    touch-action:manipulation; -webkit-user-select:none; user-select:none; cursor:pointer;
+  }
+  .pbtn:active{background:rgba(242,180,81,.30); border-color:rgba(242,180,81,.55)}
+  .pbtn.wide{width:auto; padding:0 14px; border-radius:14px}
+  #typer{position:fixed; left:-9999px; top:0; width:10px; height:10px; opacity:.01; border:0; padding:0}
+  #rotateTip{
+    position:fixed; top:12px; left:50%; transform:translateX(-50%);
+    padding:7px 14px; border-radius:999px; font-size:12.5px; color:#1A1206; font-weight:700;
+    background:rgba(242,180,81,.94); box-shadow:0 8px 20px rgba(0,0,0,.4);
+    opacity:0; transition:opacity .35s; pointer-events:none; z-index:9; white-space:nowrap;
+  }
+  #rotateTip.on{opacity:1}
+
+  /* 横屏：画布吃满高度，摇杆和按键摆到两侧留白里，不压住画面 */
+  @media (orientation:landscape) and (max-height:560px){
+    body.touch #stage{width:min(calc(100vw - 8px), calc(100vh * 1.37143))}
+    #pad{position:fixed; inset:0; width:auto; padding:0; pointer-events:none}
+    #stick{position:absolute; left:10px; bottom:10px; width:96px; height:96px; pointer-events:auto}
+    #knob{width:42px; height:42px; margin:-21px 0 0 -21px}
+    #btns{position:absolute; right:10px; bottom:10px; flex-direction:column; gap:8px; pointer-events:auto}
+    #btns .pbtn, #ctx .pbtn{width:52px; height:52px; font-size:14px}
+    #mid{position:absolute; left:50%; bottom:10px; transform:translateX(-50%); pointer-events:auto}
+    #ctx{flex-direction:row}
+  }
+
 </style>
 </head>
 <body>
@@ -79,6 +135,19 @@
     </div>
   </div>
 </div>
+
+
+<div id="pad">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="mid"><div id="ctx"></div></div>
+  <div id="btns">
+    <button class="pbtn" data-key="Space">A</button>
+    <button class="pbtn" data-key="r">R</button>
+    <button class="pbtn" data-key="Escape">☰</button>
+  </div>
+</div>
+<input id="typer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<div id="rotateTip">横屏玩更爽 · 左边摇杆，右边 A / R / ☰</div>
 
 <div id="hint">
   <kbd>↑↓←→</kbd> 选游戏 · <kbd>Enter</kbd> 进入 · <kbd>1</kbd>–<kbd>6</kbd> 直选 · <kbd>Esc</kbd> 回大厅
@@ -238,7 +307,10 @@ const menu = {
       if (active) chip('Enter 开始', cx + 152, cy + ch - 34, gm.tint);
     });
 
-    text('↑↓←→ 选择 · Enter 进入 · 1–6 直选 · Esc 返回', 28, H - 24, { size: 13, color: 'rgba(169,155,138,.9)' });
+    text(document.body.classList.contains('touch')
+      ? '摇杆 选择 · A 进入 · ☰ 返回大厅'
+      : '↑↓←→ 选择 · Enter 进入 · 1–6 直选 · Esc 返回',
+      28, H - 24, { size: 13, color: 'rgba(169,155,138,.9)' });
     text('音效静音 · 词表可在下落打字里导入', 932, H - 24, { size: 13, color: 'rgba(169,155,138,.6)', align: 'right' });
   }
 };
@@ -1344,6 +1416,133 @@ function loop(now) {
   }
   requestAnimationFrame(loop);
 }
+
+/* =========================================================
+   手机版：虚拟摇杆 + 触屏按键（不改游戏逻辑，直接合成键盘事件）
+   ========================================================= */
+const mIsTouch = location.search.indexOf('touch=1') >= 0 ||
+  (window.matchMedia && matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+if (mIsTouch) document.body.classList.add('touch');
+
+const mFeed = (type, key) => window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+const mMap = k => (k === 'Space' ? ' ' : k);
+function mPress(k) {
+  const key = mMap(k);
+  mFeed('keydown', key);
+  setTimeout(() => mFeed('keyup', key), 70);
+}
+
+/* 摇杆：按住哪个方向就一直按住那个方向键，斜着能同时走两个方向 */
+(function () {
+  const stick = document.getElementById('stick');
+  const knob = document.getElementById('knob');
+  if (!stick || !knob) return;
+  const DIRS = [['ArrowUp', 0, -1], ['ArrowDown', 0, 1], ['ArrowLeft', -1, 0], ['ArrowRight', 1, 0]];
+  let held = new Set(), pid = null, cx = 0, cy = 0, R = 46;
+
+  function apply(dx, dy) {
+    const next = new Set();
+    const len = Math.hypot(dx, dy);
+    if (len > 11) {
+      for (const [k, ux, uy] of DIRS) if (dx * ux + dy * uy > 0.38 * len) next.add(k);
+    }
+    for (const k of held) if (!next.has(k)) mFeed('keyup', k);
+    for (const k of next) if (!held.has(k)) mFeed('keydown', k);
+    held = next;
+    knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  }
+  const start = e => {
+    pid = e.pointerId;
+    try { stick.setPointerCapture(pid); } catch (_) {}
+    const r = stick.getBoundingClientRect();
+    cx = r.left + r.width / 2; cy = r.top + r.height / 2; R = r.width / 2 - 8;
+    apply(e.clientX - cx, e.clientY - cy);
+    e.preventDefault();
+  };
+  const move = e => {
+    if (pid !== e.pointerId) return;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    if (len > R) { dx = dx / len * R; dy = dy / len * R; }
+    apply(dx, dy);
+    e.preventDefault();
+  };
+  const end = e => {
+    if (pid !== null && e.pointerId !== pid) return;
+    pid = null; apply(0, 0); e.preventDefault();
+  };
+  stick.addEventListener('pointerdown', start);
+  stick.addEventListener('pointermove', move);
+  stick.addEventListener('pointerup', end);
+  stick.addEventListener('pointercancel', end);
+  stick.addEventListener('lostpointercapture', end);
+})();
+
+document.querySelectorAll('#btns .pbtn').forEach(b => {
+  b.addEventListener('pointerdown', e => { mPress(b.dataset.key); e.preventDefault(); });
+});
+
+/* 分词游戏：手机上没有实体键盘，用一个隐藏输入框把系统键盘叫出来 */
+const mTyper = document.getElementById('typer');
+if (mTyper) {
+  mTyper.addEventListener('input', () => {
+    const v = mTyper.value;
+    mTyper.value = '';
+    for (const ch of v) {
+      if (ch === '\n') continue;
+      mFeed('keydown', ch);
+      mFeed('keyup', ch);
+    }
+  });
+  mTyper.addEventListener('keydown', e => {
+    if (e.key === 'Backspace') { mFeed('keydown', 'Backspace'); mFeed('keyup', 'Backspace'); }
+  });
+}
+
+/* 每款游戏自己的功能键（21 点要牌/停牌这种，键盘上才能按的） */
+const M_CTX = {
+  blackjack: [['要牌', 'h'], ['停牌', 's'], ['补筹码', 'c']],
+  typing:    [['键盘', '__kb']],
+  tetris:    [['暂停', 'p']],
+};
+let mLastScene = '';
+function mRenderCtx() {
+  const box = document.getElementById('ctx');
+  if (!box) return;
+  const list = M_CTX[scene] || [];
+  box.innerHTML = '';
+  for (const [label, key] of list) {
+    const b = document.createElement('button');
+    b.className = 'pbtn';
+    b.textContent = label;
+    b.addEventListener('pointerdown', e => {
+      if (key === '__kb') mTyper && mTyper.focus();
+      else mPress(key);
+      e.preventDefault();
+    });
+    box.appendChild(b);
+  }
+}
+if (mIsTouch) {
+  setInterval(() => {
+    if (scene === mLastScene) return;
+    mLastScene = scene;
+    mRenderCtx();
+    if (scene === 'typing' && mTyper) { mRenderCtx(); mTyper.focus(); }
+  }, 200);
+
+  const tip = document.getElementById('rotateTip');
+  const checkOrient = () => {
+    if (!tip) return;
+    const portrait = window.innerHeight > window.innerWidth;
+    tip.classList.toggle('on', portrait);
+    if (portrait) setTimeout(() => tip.classList.remove('on'), 3200);
+  };
+  checkOrient();
+  window.addEventListener('orientationchange', () => setTimeout(checkOrient, 260));
+  window.addEventListener('resize', checkOrient);
+}
+
 requestAnimationFrame(loop);
 </script>
 </body>
