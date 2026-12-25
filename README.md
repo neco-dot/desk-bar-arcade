@@ -2,7 +2,7 @@
 
 一个「摆在桌面上」的小游戏合集：不占 Dock，常驻菜单栏，按一下快捷键就在**桌面壁纸上浮出一块全透明的液态玻璃吧台**，十五款不同玩法的游戏都塞在这块面板里——卡牌、街机、益智、棋类、射击、肉鸽、对战都有。
 
-[**▶ 在线试玩（网页版，6 款）**](https://neco-dot.github.io/desk-bar-arcade/) · [macOS 版下载](../../releases) · [重新编译](#重新编译)
+[**▶ 在线试玩（网页版，6 款）**](https://neco-dot.github.io/desk-bar-arcade/) · [macOS 版下载](https://github.com/neco-dot/desk-bar-arcade/releases/latest) · [重新编译](#重新编译)
 
 ![大厅](screenshots/lobby.png)
 
